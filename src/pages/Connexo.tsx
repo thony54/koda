@@ -5,6 +5,7 @@ import { PageHeader, EmptyState } from '@/components/layout/PageHeader';
 import { Badge, Button, Input, Modal, Table, THead, TBody, TR, TH, TD } from '@/components/ui';
 import { RevisionModal } from '@/components/connexo/RevisionModal';
 import { AprendizajeConnexo } from '@/components/connexo/AprendizajeConnexo';
+import { ReenvioFinPrueba } from '@/components/connexo/ReenvioFinPrueba';
 import { LotesPanel } from '@/components/connexo/LotesPanel';
 import {
   useCupoWhatsApp, useEnviarWhatsApp, useEnvios, useLotes, useRefrescarConnexo, useRenombrarLote, useRevisarEnvios,
@@ -181,6 +182,8 @@ export default function Connexo() {
         />
       ) : (
         <>
+          <ReenvioFinPrueba />
+
           <AprendizajeConnexo envios={envios} />
 
           <LotesPanel

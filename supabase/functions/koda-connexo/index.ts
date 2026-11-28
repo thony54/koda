@@ -16,6 +16,7 @@
 //   { action: 'revision', envio_ids, paso }       → aprobar | devolver | descartar | restaurar | rellenar
 //   { action: 'detalle', envio_id }               → qué se llenó, de dónde salió cada dato y el enlace de vista previa
 //   { action: 'meta_cuenta' }                     → consumo del mes según Meta y si hoy deja enviar (solo lectura)
+//   { action: 'reenviar_fin', enviar?, max? }     → aviso de prueba terminada que no se entregó; sin `enviar` solo cuenta
 //   { action: 'whatsapp_cupo' }                   →cuántos WhatsApp quedan hoy (ventana de 24 h)
 //   { action: 'whatsapp_enviar', envio_ids }      → manda el saludo inicial por WhatsApp a los APROBADOS (lo envía Connexo)
 //   { action: 'wa_responder', conversacion_id, texto, client_id, reintentar_id?, responde_a?, forzar? }
@@ -579,6 +580,25 @@ Deno.serve(async (req) => {
         const motivo = /acci[oó]n desconocida/i.test(detalle) ? 'falta_actualizar_connexo' : 'error';
         return json({ ok: true, disponible: false, motivo, detalle });
       }
+    }
+
+    // ── Reenviar el aviso de «prueba terminada» que Meta no entregó (se COBRA) ──
+    // Connexo decide quiénes son; sin `enviar: true` solo cuenta, y con más candidatos que `max` no manda ninguno.
+    if (body?.action === 'reenviar_fin') {
+      if (!puenteConfigurado()) return json({ error: new PuenteSinConfigurar().message }, 503);
+      const enviar = body.enviar === true;
+      const max = Number(body.max);
+      if (enviar && (!Number.isInteger(max) || max < 1 || max > MAX_POR_LLAMADA)) return json({ error: 'Falta el tope de envíos.' }, 400);
+      const r = await llamarPuente({ action: 'reenviar_fin', enviar, ...(enviar ? { max } : {}) }, 'whatsapp');
+      if (enviar) {
+        await admin.from('audit_log').insert({
+          actor_id: caller.id,
+          accion: 'connexo_reenviar_fin',
+          entidad: 'connexo_envios',
+          despues: { candidatos: r.candidatos ?? null, enviados: r.enviados ?? 0, fallidos: (r.fallidos ?? []).length },
+        });
+      }
+      return json(r);
     }
 
     // ── WhatsApp: cupo del día ────────────────────────────────────────────

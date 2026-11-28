@@ -245,6 +245,8 @@ export interface SaludoEnviado {
   wamid: string;
   nombre?: string | null;
   plantilla?: string | null;
+  /** Cómo rotularlo en el chat; sin ella es el saludo inicial. */
+  etiqueta?: string | null;
   ts?: string | null;
 }
 
@@ -258,7 +260,7 @@ export async function registrarSaludos(db: BandejaDb, items: SaludoEnviado[]): P
     const r = await db.rpc('wa_recibir_mensaje', {
       p: {
         wa_id: wa, direccion: 'saliente', tipo: 'template', wamid: it.wamid, estado: 'enviado',
-        extra: { etiqueta: 'Saludo inicial enviado', plantilla: it.plantilla ?? null, negocio: it.nombre ?? null },
+        extra: { etiqueta: String(it.etiqueta || 'Saludo inicial enviado').slice(0, 80), plantilla: it.plantilla ?? null, negocio: it.nombre ?? null },
         ts: it.ts ?? new Date().toISOString(),
       },
     });

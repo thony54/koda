@@ -10,7 +10,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { ScoreBadge } from '@/components/prospects/ScoreBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { useDashboard } from '@/hooks/useDashboard';
-import { useGastoMes, useMetaCuenta } from '@/hooks/useGasto';
+import { useGastoMes, useMetaCuenta, usePagoMeta } from '@/hooks/useGasto';
+import { porPagarMeta } from '@/lib/data/gasto';
 import { GastoApis } from '@/components/dashboard/GastoApis';
 import { useMiEspacio, useMiResumen } from '@/hooks/useEspacio';
 import { ParaTi } from '@/components/dashboard/ParaTi';
@@ -33,6 +34,11 @@ export default function Dashboard() {
   // Si Meta ya manda su cifra (en dólares), el total usa esa en vez del estimado. `gasto.whatsapp` evita
   // sumar Meta cuando se miran los datos de otro usuario.
   const costoMeta = gasto?.whatsapp && meta?.disponible && meta.costo?.moneda === 'USD' ? meta.costo.total : null;
+  const consumoApis = gasto ? (costoMeta === null ? gasto.total : costoMeta + gasto.google.aPagar) : null;
+  // Con un pago de Meta anotado, el indicador muestra lo que queda por pagar y no lo ya pagado.
+  const { data: pagoMeta } = usePagoMeta();
+  const meta$ = gasto?.whatsapp ? porPagarMeta(costoMeta ?? gasto.whatsapp.estimado, pagoMeta) : null;
+  const porPagar = gasto && meta$?.vigente ? meta$.pendiente + gasto.google.aPagar : null;
   const { data: espacio, isSuccess: espacioListo } = useMiEspacio();
   const { data: resumen } = useMiResumen();
   const scopeOwner = useScopeStore((s) => s.ownerId);
@@ -83,11 +89,12 @@ export default function Dashboard() {
             <Kpi label="Nuevos esta semana" value={data.nuevosSemana} sub={`${data.nuevosHoy} hoy`} icon={<TrendingUp className="h-4 w-4" />} />
             <Kpi label="Calientes sin asignar" value={data.calientesSinAsignar} icon={<Flame className="h-4 w-4" />} accent />
             <Kpi
-              label="Gasto APIs (mes)"
-              value={gasto ? formatUSD(costoMeta === null ? gasto.total : costoMeta + gasto.google.aPagar) : '—'}
-              sub={gasto
-                ? gasto.whatsapp ? `Meta + Google · ${costoMeta === null ? 'estimado' : 'consumo'}` : 'Google · estimado'
-                : undefined}
+              label={porPagar === null ? 'Consumo APIs (mes)' : 'Por pagar (estimado)'}
+              value={consumoApis === null ? '—' : formatUSD(porPagar ?? consumoApis)}
+              sub={consumoApis === null
+                ? undefined
+                : porPagar !== null ? `Consumido en el mes: ${formatUSD(consumoApis)}`
+                  : gasto?.whatsapp ? 'Meta + Google · no es deuda' : 'Google · estimado'}
               icon={<DollarSign className="h-4 w-4" />}
             />
           </div>

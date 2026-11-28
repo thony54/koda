@@ -1,8 +1,10 @@
 import { AlertTriangle, CheckCircle2, ExternalLink, HelpCircle, Info, Wallet } from 'lucide-react';
 import { Card } from '@/components/ui';
-import { useGastoMes, useMetaCuenta } from '@/hooks/useGasto';
-import { GOOGLE_GRATIS_MES, type MetaCuenta } from '@/lib/data/gasto';
+import { useAnotarPagoMeta, useGastoMes, useMetaCuenta, usePagoMeta } from '@/hooks/useGasto';
+import { GOOGLE_GRATIS_MES, mesEcuador, porPagarMeta, type GastoWhatsapp, type MetaCuenta } from '@/lib/data/gasto';
 import { formatUSD } from '@/lib/format';
+
+type CostoMeta = Extract<MetaCuenta, { disponible: true }>['costo'] | null;
 
 const BILLING_HUB_META = 'https://business.facebook.com/billing_hub/payment_activity';
 const FACTURACION_GOOGLE = 'https://console.cloud.google.com/billing';
@@ -111,10 +113,73 @@ function EstadoCuenta({ cuenta, fallo }: { cuenta: MetaCuenta | undefined; fallo
   );
 }
 
+const diaHora = (iso: string) =>
+  new Date(iso).toLocaleString('es-EC', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 /**
- * «Gasto del mes»: lo CONSUMIDO en Meta (WhatsApp) y en Google Places. No es una deuda: pagar no lo baja.
- * El costo y el estado de la cuenta llegan solos desde Meta; el saldo pendiente Meta no lo comparte
- * con ninguna aplicación (solo se ve en su Billing Hub).
+ * La cifra grande de Meta. Sin pago anotado: lo consumido en el mes. Con pago anotado: lo que queda por pagar,
+ * que solo sube con consumo nuevo. Así no se lee como deuda algo que ya se pagó.
+ */
+function CifraMeta({ wa, costo }: { wa: GastoWhatsapp; costo: CostoMeta }) {
+  const pago = usePagoMeta();
+  const anotar = useAnotarPagoMeta();
+  const consumo = costo ? costo.total : wa.estimado;
+  const enDolares = !costo || costo.moneda === 'USD';
+  const dinero = (x: number) => (enDolares ? formatUSD(x) : `${x.toFixed(2)} ${costo?.moneda}`);
+  const { vigente, pendiente } = porPagarMeta(consumo, pago.data);
+  const detalle = costo
+    ? `cifra de Meta (aproximada): ${entero.format(costo.cobrados)} mensajes cobrados y ${entero.format(costo.gratis)} sin costo`
+    : `estimado de KODA: ${entero.format(wa.entregados + wa.porConfirmar)} saludos entregados × US$${tarifaTxt(wa.tarifa)}`;
+  // Solo se puede anotar con la cifra de Meta delante y sabiendo ya qué había anotado.
+  const puedeAnotar = Boolean(costo) && pago.isSuccess && (!vigente || pendiente > 0);
+
+  return (
+    <>
+      <p className="eyebrow">Meta · WhatsApp · {vigente ? 'por pagar (estimado)' : 'consumo del mes'}</p>
+      <p className="num mt-3 text-[30px] font-semibold leading-none text-ink-primary">
+        {!costo && !vigente ? '≈ ' : ''}{dinero(vigente ? pendiente : consumo)}
+      </p>
+      {vigente ? (
+        <>
+          <p className="mt-2 text-xs font-medium text-ink-primary">
+            {pendiente === 0 ? 'Nada nuevo desde tu último pago.' : 'Consumo nuevo desde tu último pago.'}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-success">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>Pagado {dinero(vigente.cubierto)} · lo anotaste el {diaHora(vigente.fecha)}</span>
+            <button type="button" className="text-ink-muted underline hover:text-ink-primary" disabled={anotar.isPending} onClick={() => anotar.mutate(null)}>
+              Deshacer
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-ink-muted">Consumido en el mes: {dinero(consumo)} · {detalle}.</p>
+        </>
+      ) : (
+        <>
+          <p className="mt-2 text-xs font-medium text-ink-primary">Es lo consumido en el mes, no lo que debes.</p>
+          <p className="mt-1 text-xs text-ink-muted">{detalle.charAt(0).toUpperCase() + detalle.slice(1)}.</p>
+        </>
+      )}
+      {puedeAnotar && (
+        <button
+          type="button"
+          className="glass-button mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
+          disabled={anotar.isPending}
+          onClick={() => anotar.mutate({ mes: mesEcuador(), cubierto: consumo, fecha: new Date().toISOString() })}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          {anotar.isPending ? 'Guardando…' : 'Meta me marca saldo $0: anotar como pagado'}
+        </button>
+      )}
+      {anotar.isError && <p className="mt-2 text-xs text-danger">No pude guardarlo. Inténtalo otra vez.</p>}
+      {pago.isError && <p className="mt-2 text-xs text-danger">No pude leer tu último pago anotado.</p>}
+    </>
+  );
+}
+
+/**
+ * «Gasto del mes»: Meta (WhatsApp) y Google Places. El consumo y el estado de la cuenta llegan solos desde
+ * Meta; el saldo y los pagos no los comparte con ninguna aplicación (solo su Billing Hub), por eso el
+ * propietario anota con un clic cuando Meta marca $0.
  */
 export function GastoApis() {
   const { data, isLoading, isError } = useGastoMes();
@@ -152,18 +217,7 @@ export function GastoApis() {
         <div className={`grid grid-cols-1 gap-4 ${wa ? 'md:grid-cols-2' : ''}`}>
           {wa && (
             <div className="rounded-lg border border-line-strong bg-surface-elevated/50 p-4">
-              <p className="eyebrow">Meta · WhatsApp · consumo del mes</p>
-              <p className="num mt-3 text-[30px] font-semibold leading-none text-ink-primary">
-                {costo
-                  ? costo.moneda === 'USD' ? formatUSD(costo.total) : `${costo.total.toFixed(2)} ${costo.moneda}`
-                  : `≈ ${formatUSD(wa.estimado)}`}
-              </p>
-              <p className="mt-2 text-xs text-ink-secondary">
-                {costo
-                  ? `Cifra de Meta (aproximada) · ${entero.format(costo.cobrados)} mensajes cobrados y ${entero.format(costo.gratis)} sin costo`
-                  : `Estimado de KODA: ${entero.format(wa.entregados + wa.porConfirmar)} saludos entregados × US$${tarifaTxt(wa.tarifa)}`}
-              </p>
-              <p className="mt-1 text-xs font-medium text-ink-primary">No es lo que debes: pagar no baja esta cifra.</p>
+              <CifraMeta wa={wa} costo={costo} />
 
               <EstadoCuenta cuenta={cuenta} fallo={meta.isError} />
 
@@ -192,7 +246,8 @@ export function GastoApis() {
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 <p className="mt-2 text-xs text-ink-muted">
-                  Cuánto debes y si ya se cobró solo se ve ahí: Meta no se lo comparte a KODA. Elige la cuenta de WhatsApp, no la de anuncios.
+                  Tu saldo real solo se ve ahí: Meta no le comparte a KODA tus pagos. Si marca $0, anótalo arriba. Elige la cuenta de
+                  WhatsApp, no la de anuncios.
                 </p>
               </div>
             </div>

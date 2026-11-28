@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { getGastoMes, getMetaCuenta } from '@/lib/data/gasto';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getGastoMes, getMetaCuenta, getPagoMeta, guardarPagoMeta } from '@/lib/data/gasto';
 import { useAuth } from '@/hooks/useAuth';
 import { useScopeStore } from '@/store/scopeStore';
 
@@ -19,6 +19,26 @@ export function useGastoMes() {
     enabled: Boolean(profile?.id),
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
+  });
+}
+
+/** El último «Meta me marca $0» que anotó el propietario. */
+export function usePagoMeta() {
+  const { profile, conWhatsapp } = useVeWhatsapp();
+  return useQuery({
+    queryKey: ['meta-pago', profile?.id],
+    queryFn: getPagoMeta,
+    enabled: Boolean(profile?.id) && conWhatsapp,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useAnotarPagoMeta() {
+  const { profile } = useVeWhatsapp();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: guardarPagoMeta,
+    onSuccess: (pago) => qc.setQueryData(['meta-pago', profile?.id], pago),
   });
 }
 

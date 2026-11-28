@@ -6,7 +6,7 @@
  * por Connexo (`getMetaCuenta`). Mientras no lleguen, KODA estima con lo que guarda. Google factura aparte.
  * Las tarifas son constantes de aquí abajo: si Meta o Google cambian sus precios, se corrigen en este archivo.
  */
-import { db } from '@/lib/supabase';
+import { db, supabase } from '@/lib/supabase';
 import { byOwner } from '@/lib/scope';
 import { invokeConnexo } from '@/lib/data/connexo';
 
@@ -123,6 +123,40 @@ export type MetaCuenta =
 /** Lo que Meta dice hoy de la cuenta de WhatsApp (solo el propietario; pasa por Connexo, que guarda el acceso a Meta). */
 export function getMetaCuenta(): Promise<MetaCuenta> {
   return invokeConnexo<MetaCuenta>({ action: 'meta_cuenta' });
+}
+
+/**
+ * «Meta me marca saldo $0». Como Meta no comparte pagos por API, lo confirma el propietario y KODA recuerda
+ * cuánto consumo quedó pagado; desde ahí «por pagar» solo sube con lo nuevo. Vive en los datos de su cuenta.
+ */
+export interface PagoMeta {
+  /** 'AAAA-MM' en hora de Ecuador: el consumo de Meta se cuenta por mes. */
+  mes: string;
+  /** Consumo del mes según Meta que estaba cubierto al anotarlo. */
+  cubierto: number;
+  fecha: string;
+}
+
+export const mesEcuador = (d = new Date()) => new Date(d.getTime() - 5 * 3_600_000).toISOString().slice(0, 7);
+
+/** Lo consumido que todavía no está cubierto por el último pago anotado de este mes. */
+export function porPagarMeta(consumo: number, pago: PagoMeta | null | undefined, mes = mesEcuador()) {
+  const vigente = pago && pago.mes === mes ? pago : null;
+  const resto = consumo - (vigente?.cubierto ?? 0);
+  return { vigente, pendiente: resto < 0.005 ? 0 : resto };
+}
+
+export async function getPagoMeta(): Promise<PagoMeta | null> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  const p = data.user?.user_metadata?.meta_pago as Partial<PagoMeta> | null | undefined;
+  return p && typeof p.mes === 'string' && typeof p.cubierto === 'number' && typeof p.fecha === 'string' ? (p as PagoMeta) : null;
+}
+
+export async function guardarPagoMeta(pago: PagoMeta | null): Promise<PagoMeta | null> {
+  const { error } = await supabase.auth.updateUser({ data: { meta_pago: pago } });
+  if (error) throw error;
+  return pago;
 }
 
 export async function getGastoMes(opts: { whatsapp: boolean }): Promise<GastoMes> {

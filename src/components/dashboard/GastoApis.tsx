@@ -42,6 +42,17 @@ function Aviso({ tono, children }: { tono: keyof typeof TONOS; children: React.R
   );
 }
 
+// 138024 y 138025 hablan de llamadas por SIP, que Connexo no usa: no afectan a los mensajes.
+const SOLO_DE_LLAMADAS = new Set([138024, 138025]);
+// Meta responde en inglés; se traducen los avisos ya vistos en la cuenta y el resto sale tal cual.
+const PROBLEMA_EN_CASTELLANO: Record<number, string> = {
+  141010: 'Meta todavía no ha verificado tu empresa. Se resuelve en la configuración del negocio, en Meta.',
+};
+const avisoEnCastellano = (a: string) =>
+  /display name has not been approved/i.test(a)
+    ? 'Meta todavía no aprueba el nombre visible del número; el límite de mensajes sube cuando lo apruebe.'
+    : a;
+
 /** Si hoy Meta deja enviar. Sale de Meta; nunca se deduce de envíos viejos. */
 function EstadoCuenta({ cuenta, fallo }: { cuenta: MetaCuenta | undefined; fallo: boolean }) {
   if (!cuenta) {
@@ -71,7 +82,13 @@ function EstadoCuenta({ cuenta, fallo }: { cuenta: MetaCuenta | undefined; fallo
     );
   }
   const hora = <p className="opacity-75">Consultado a Meta: {horaTxt(cuenta.consultado_at)}</p>;
-  if (e.puede_enviar === 'AVAILABLE') {
+  const bloqueada = e.puede_enviar === 'BLOCKED';
+  const deMensajes = e.problemas.filter((p) => p.codigo === null || !SOLO_DE_LLAMADAS.has(p.codigo));
+  // Si está bloqueada nunca se esconde el motivo, aunque fuera uno de los de llamadas.
+  const problemas = bloqueada && !deMensajes.length ? e.problemas : deMensajes;
+  const avisos = bloqueada ? [] : e.avisos.map(avisoEnCastellano);
+  // «Limitada» solo por las llamadas = para los mensajes está libre.
+  if (e.puede_enviar === 'AVAILABLE' || (e.puede_enviar === 'LIMITED' && !problemas.length && !avisos.length)) {
     return (
       <Aviso tono="bien">
         <p><strong>Meta no reporta ningún bloqueo:</strong> la cuenta puede enviar.</p>
@@ -79,16 +96,16 @@ function EstadoCuenta({ cuenta, fallo }: { cuenta: MetaCuenta | undefined; fallo
       </Aviso>
     );
   }
-  const bloqueada = e.puede_enviar === 'BLOCKED';
   return (
     <Aviso tono={bloqueada ? 'mal' : 'alerta'}>
-      <p><strong>{bloqueada ? 'Meta tiene la cuenta bloqueada para enviar.' : 'Meta tiene la cuenta limitada.'}</strong></p>
-      {e.problemas.map((p, i) => (
+      <p><strong>{bloqueada ? 'Meta tiene la cuenta bloqueada para enviar.' : 'Meta permite enviar, pero con límites:'}</strong></p>
+      {problemas.map((p, i) => (
         <p key={`${p.codigo}-${i}`} className="break-words">
-          {p.descripcion}{p.solucion ? ` ${p.solucion}` : ''}{p.codigo ? ` (Meta ${p.codigo})` : ''}
+          {(p.codigo !== null && PROBLEMA_EN_CASTELLANO[p.codigo]) || `${p.descripcion}${p.solucion ? ` ${p.solucion}` : ''}`}
+          {p.codigo ? ` (Meta ${p.codigo})` : ''}
         </p>
       ))}
-      {!bloqueada && e.avisos.map((a) => <p key={a} className="break-words">{a}</p>)}
+      {avisos.map((a) => <p key={a} className="break-words">{a}</p>)}
       {hora}
     </Aviso>
   );

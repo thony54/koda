@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { ScoreBadge } from '@/components/prospects/ScoreBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { useDashboard } from '@/hooks/useDashboard';
-import { useGastoMes } from '@/hooks/useGasto';
+import { useGastoMes, useMetaCuenta } from '@/hooks/useGasto';
 import { GastoApis } from '@/components/dashboard/GastoApis';
 import { useMiEspacio, useMiResumen } from '@/hooks/useEspacio';
 import { ParaTi } from '@/components/dashboard/ParaTi';
@@ -29,6 +29,10 @@ export default function Dashboard() {
   const { profile, isOwner } = useAuth();
   const { data, isLoading } = useDashboard();
   const { data: gasto } = useGastoMes();
+  const { data: meta } = useMetaCuenta();
+  // Si Meta ya manda su cifra (en dólares), el total usa esa en vez del estimado. `gasto.whatsapp` evita
+  // sumar Meta cuando se miran los datos de otro usuario.
+  const costoMeta = gasto?.whatsapp && meta?.disponible && meta.costo?.moneda === 'USD' ? meta.costo.total : null;
   const { data: espacio, isSuccess: espacioListo } = useMiEspacio();
   const { data: resumen } = useMiResumen();
   const scopeOwner = useScopeStore((s) => s.ownerId);
@@ -80,8 +84,10 @@ export default function Dashboard() {
             <Kpi label="Calientes sin asignar" value={data.calientesSinAsignar} icon={<Flame className="h-4 w-4" />} accent />
             <Kpi
               label="Gasto APIs (mes)"
-              value={gasto ? formatUSD(gasto.total) : '—'}
-              sub={gasto ? (gasto.whatsapp ? 'Meta + Google · estimado' : 'Google · estimado') : undefined}
+              value={gasto ? formatUSD(costoMeta === null ? gasto.total : costoMeta + gasto.google.aPagar) : '—'}
+              sub={gasto
+                ? gasto.whatsapp ? `Meta + Google · ${costoMeta === null ? 'estimado' : 'consumo'}` : 'Google · estimado'
+                : undefined}
               icon={<DollarSign className="h-4 w-4" />}
             />
           </div>

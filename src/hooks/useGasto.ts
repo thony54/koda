@@ -1,21 +1,40 @@
 import { useQuery } from '@tanstack/react-query';
-import { getGastoMes } from '@/lib/data/gasto';
+import { getGastoMes, getMetaCuenta } from '@/lib/data/gasto';
 import { useAuth } from '@/hooks/useAuth';
 import { useScopeStore } from '@/store/scopeStore';
 
-/**
- * Gasto del mes en vivo: se vuelve a calcular cada 30 s y al volver a la pestaña.
- * WhatsApp solo se cuenta para el propietario viendo su propia cuenta (los saludos salen por su número).
- */
-export function useGastoMes() {
+/** WhatsApp solo se muestra al propietario viendo su propia cuenta (los saludos salen por su número). */
+function useVeWhatsapp() {
   const { profile, isOwner } = useAuth();
   const scopeOwner = useScopeStore((s) => s.ownerId);
-  const conWhatsapp = isOwner && (!scopeOwner || scopeOwner === profile?.id);
+  return { profile, scopeOwner, conWhatsapp: isOwner && (!scopeOwner || scopeOwner === profile?.id) };
+}
+
+/** Gasto del mes en vivo: se vuelve a calcular cada 30 s y al volver a la pestaña. */
+export function useGastoMes() {
+  const { profile, scopeOwner, conWhatsapp } = useVeWhatsapp();
   return useQuery({
     queryKey: ['gasto-mes', scopeOwner ?? 'yo', conWhatsapp],
     queryFn: () => getGastoMes({ whatsapp: conWhatsapp }),
     enabled: Boolean(profile?.id),
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
+  });
+}
+
+/**
+ * Lo que dice Meta (consumo del mes y si deja enviar): se pide solo, cada 5 min y al volver a la pestaña
+ * (p. ej. después de pagar). No se pide cada 30 s porque son consultas a Meta.
+ */
+export function useMetaCuenta() {
+  const { profile, conWhatsapp } = useVeWhatsapp();
+  return useQuery({
+    queryKey: ['meta-cuenta', profile?.id],
+    queryFn: getMetaCuenta,
+    enabled: Boolean(profile?.id) && conWhatsapp,
+    refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: 'always',
+    staleTime: 60_000,
+    retry: 1,
   });
 }

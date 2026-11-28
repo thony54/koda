@@ -15,7 +15,8 @@
 //   { action: 'lote_renombrar', lote_id, nombre } → cambia el nombre del lote (Connexo lo recibe al instante o en el próximo refresco)
 //   { action: 'revision', envio_ids, paso }       → aprobar | devolver | descartar | restaurar | rellenar
 //   { action: 'detalle', envio_id }               → qué se llenó, de dónde salió cada dato y el enlace de vista previa
-//   { action: 'whatsapp_cupo' }                   → cuántos WhatsApp quedan hoy (ventana de 24 h)
+//   { action: 'meta_cuenta' }                     → consumo del mes según Meta y si hoy deja enviar (solo lectura)
+//   { action: 'whatsapp_cupo' }                   →cuántos WhatsApp quedan hoy (ventana de 24 h)
 //   { action: 'whatsapp_enviar', envio_ids }      → manda el saludo inicial por WhatsApp a los APROBADOS (lo envía Connexo)
 //   { action: 'wa_responder', conversacion_id, texto, client_id, reintentar_id?, responde_a?, forzar? }
 //                                                  → BANDEJA: responde con texto libre dentro de la ventana de 24 h (migración 0016)
@@ -553,6 +554,31 @@ Deno.serve(async (req) => {
         relleno: r.relleno ?? null,
         preview_url: r.username ? `${urlPublicaConnexo()}/${encodeURIComponent(r.username)}` : null,
       });
+    }
+
+    // ── Cuenta de Meta: consumo del mes y si deja enviar (solo lectura) ──
+    // Nunca falla hacia el panel: si Meta o Connexo no responden, se dice por qué y KODA muestra su propio estimado.
+    if (body?.action === 'meta_cuenta') {
+      if (!puenteConfigurado()) return json({ ok: true, disponible: false, motivo: 'sin_puente' });
+      const ahora = new Date();
+      const enEcuador = new Date(ahora.getTime() - 5 * 3_600_000);   // UTC-5 todo el año
+      const desde = Date.UTC(enEcuador.getUTCFullYear(), enEcuador.getUTCMonth(), 1, 5) / 1000;
+      try {
+        const r = await llamarPuente({ action: 'cuenta', desde, hasta: Math.floor(ahora.getTime() / 1000) }, 'whatsapp');
+        return json({
+          ok: true,
+          disponible: true,
+          estado: r.estado ?? null,
+          costo: r.costo ?? null,
+          errores: Array.isArray(r.errores) ? r.errores : [],
+          consultado_at: r.consultado_at ?? ahora.toISOString(),
+        });
+      } catch (e) {
+        const detalle = e instanceof Error ? e.message : String(e);
+        // Connexo todavía sin la acción `cuenta` responde «Acción desconocida».
+        const motivo = /acci[oó]n desconocida/i.test(detalle) ? 'falta_actualizar_connexo' : 'error';
+        return json({ ok: true, disponible: false, motivo, detalle });
+      }
     }
 
     // ── WhatsApp: cupo del día ────────────────────────────────────────────

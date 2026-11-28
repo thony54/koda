@@ -1,7 +1,7 @@
-import { AlertTriangle, ExternalLink, HelpCircle, Wallet } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, HelpCircle, Info, Wallet } from 'lucide-react';
 import { Card } from '@/components/ui';
-import { useGastoMes } from '@/hooks/useGasto';
-import { GOOGLE_GRATIS_MES } from '@/lib/data/gasto';
+import { useGastoMes, useMetaCuenta } from '@/hooks/useGasto';
+import { GOOGLE_GRATIS_MES, type MetaCuenta } from '@/lib/data/gasto';
 import { formatUSD } from '@/lib/format';
 
 const BILLING_HUB_META = 'https://business.facebook.com/billing_hub/payment_activity';
@@ -9,6 +9,7 @@ const FACTURACION_GOOGLE = 'https://console.cloud.google.com/billing';
 
 const entero = new Intl.NumberFormat('es-EC');
 const tarifaTxt = (t: number) => t.toLocaleString('es-EC', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const horaTxt = (iso: string) => new Date(iso).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
 
 function Enlace({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -24,17 +25,91 @@ function Enlace({ href, children }: { href: string; children: React.ReactNode })
   );
 }
 
+const TONOS = {
+  bien: { caja: 'border-success/35 bg-success/10 text-success', Icono: CheckCircle2 },
+  alerta: { caja: 'border-warning/35 bg-warning/10 text-warning', Icono: AlertTriangle },
+  mal: { caja: 'border-danger/40 bg-danger/10 text-danger', Icono: AlertTriangle },
+  neutro: { caja: 'border-line-strong bg-veil/[0.04] text-ink-secondary', Icono: Info },
+} as const;
+
+function Aviso({ tono, children }: { tono: keyof typeof TONOS; children: React.ReactNode }) {
+  const { caja, Icono } = TONOS[tono];
+  return (
+    <div className={`mt-3 flex items-start gap-2 rounded-md border p-3 text-xs ${caja}`}>
+      <Icono className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <div className="min-w-0 space-y-1">{children}</div>
+    </div>
+  );
+}
+
+/** Si hoy Meta deja enviar. Sale de Meta; nunca se deduce de envíos viejos. */
+function EstadoCuenta({ cuenta, fallo }: { cuenta: MetaCuenta | undefined; fallo: boolean }) {
+  if (!cuenta) {
+    return <Aviso tono="neutro">{fallo ? 'No pude consultar a Meta ahora. Se reintenta solo.' : 'Preguntando a Meta…'}</Aviso>;
+  }
+  if (!cuenta.disponible) {
+    return (
+      <Aviso tono="neutro">
+        <p>
+          {cuenta.motivo === 'falta_actualizar_connexo'
+            ? 'El estado y el costo reales todavía no llegan desde Meta: falta actualizar Connexo. Mientras, ves el estimado de KODA.'
+            : cuenta.motivo === 'sin_puente'
+              ? 'El puente con Connexo no está configurado, así que no puedo consultar a Meta.'
+              : 'No pude consultar a Meta ahora. Se reintenta solo; mientras, ves el estimado de KODA.'}
+        </p>
+        {cuenta.motivo === 'error' && cuenta.detalle && <p className="break-words opacity-75">{cuenta.detalle}</p>}
+      </Aviso>
+    );
+  }
+  const e = cuenta.estado;
+  if (!e) {
+    return (
+      <Aviso tono="neutro">
+        <p>Meta no respondió el estado de la cuenta. Se reintenta solo.</p>
+        {cuenta.errores.map((x) => <p key={x} className="break-words opacity-75">{x}</p>)}
+      </Aviso>
+    );
+  }
+  const hora = <p className="opacity-75">Consultado a Meta: {horaTxt(cuenta.consultado_at)}</p>;
+  if (e.puede_enviar === 'AVAILABLE') {
+    return (
+      <Aviso tono="bien">
+        <p><strong>Meta no reporta ningún bloqueo:</strong> la cuenta puede enviar.</p>
+        {hora}
+      </Aviso>
+    );
+  }
+  const bloqueada = e.puede_enviar === 'BLOCKED';
+  return (
+    <Aviso tono={bloqueada ? 'mal' : 'alerta'}>
+      <p><strong>{bloqueada ? 'Meta tiene la cuenta bloqueada para enviar.' : 'Meta tiene la cuenta limitada.'}</strong></p>
+      {e.problemas.map((p, i) => (
+        <p key={`${p.codigo}-${i}`} className="break-words">
+          {p.descripcion}{p.solucion ? ` ${p.solucion}` : ''}{p.codigo ? ` (Meta ${p.codigo})` : ''}
+        </p>
+      ))}
+      {!bloqueada && e.avisos.map((a) => <p key={a} className="break-words">{a}</p>)}
+      {hora}
+    </Aviso>
+  );
+}
+
 /**
- * «Gasto del mes»: lo que llevas gastado en Meta (saludos de WhatsApp) y en Google Places, al día.
- * Es una estimación hecha con lo que KODA ya sabe; el monto exacto de Meta solo vive en su Billing Hub.
+ * «Gasto del mes»: lo CONSUMIDO en Meta (WhatsApp) y en Google Places. No es una deuda: pagar no lo baja.
+ * El costo y el estado de la cuenta llegan solos desde Meta; el saldo pendiente Meta no lo comparte
+ * con ninguna aplicación (solo se ve en su Billing Hub).
  */
 export function GastoApis() {
   const { data, isLoading, isError } = useGastoMes();
+  const meta = useMetaCuenta();
   const wa = data?.whatsapp ?? null;
   const g = data?.google;
+  const cuenta = meta.data;
+  const costo = cuenta?.disponible ? cuenta.costo : null;
+  const bloqueada = cuenta?.disponible === true && cuenta.estado?.puede_enviar === 'BLOCKED';
 
   return (
-    <Card className="mb-5" ember={Boolean(wa && wa.esperandoPago > 0)}>
+    <Card className="mb-5" ember={Boolean(wa && bloqueada)}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line-strong bg-surface-elevated text-accent-text">
@@ -42,7 +117,9 @@ export function GastoApis() {
           </span>
           <div className="min-w-0">
             <h2 className="card-title">Gasto del mes{data ? ` · ${data.mes}` : ''}</h2>
-            <p className="mt-0.5 text-xs text-ink-muted">Estimado con tus envíos y búsquedas reales. Se actualiza solo cada 30 segundos.</p>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              {wa ? 'Se actualiza solo: KODA cada 30 segundos y Meta cada 5 minutos o al volver a esta pestaña.' : 'Se actualiza solo cada 30 segundos.'}
+            </p>
           </div>
         </div>
         <span className="eyebrow flex shrink-0 items-center gap-1.5">
@@ -58,28 +135,49 @@ export function GastoApis() {
         <div className={`grid grid-cols-1 gap-4 ${wa ? 'md:grid-cols-2' : ''}`}>
           {wa && (
             <div className="rounded-lg border border-line-strong bg-surface-elevated/50 p-4">
-              <p className="eyebrow">Meta · WhatsApp</p>
-              <p className="num mt-3 text-[30px] font-semibold leading-none text-ink-primary">≈ {formatUSD(wa.estimado)}</p>
-              <p className="mt-2 text-xs text-ink-secondary">
-                {entero.format(wa.entregados + wa.porConfirmar)} saludos entregados × US${tarifaTxt(wa.tarifa)}
+              <p className="eyebrow">Meta · WhatsApp · consumo del mes</p>
+              <p className="num mt-3 text-[30px] font-semibold leading-none text-ink-primary">
+                {costo
+                  ? costo.moneda === 'USD' ? formatUSD(costo.total) : `${costo.total.toFixed(2)} ${costo.moneda}`
+                  : `≈ ${formatUSD(wa.estimado)}`}
               </p>
+              <p className="mt-2 text-xs text-ink-secondary">
+                {costo
+                  ? `Cifra de Meta (aproximada) · ${entero.format(costo.cobrados)} mensajes cobrados y ${entero.format(costo.gratis)} sin costo`
+                  : `Estimado de KODA: ${entero.format(wa.entregados + wa.porConfirmar)} saludos entregados × US$${tarifaTxt(wa.tarifa)}`}
+              </p>
+              <p className="mt-1 text-xs font-medium text-ink-primary">No es lo que debes: pagar no baja esta cifra.</p>
+
+              <EstadoCuenta cuenta={cuenta} fallo={meta.isError} />
+
               <ul className="mt-3 space-y-1 text-xs text-ink-muted">
-                {wa.porConfirmar > 0 && (
+                {!costo && wa.porConfirmar > 0 && (
                   <li>{entero.format(wa.porConfirmar)} salieron y Meta aún no confirmó si llegaron (se cuentan igual).</li>
                 )}
-                {wa.noSalieron > 0 && <li>{entero.format(wa.noSalieron)} no salieron: Meta no los cobra.</li>}
-                <li>Las respuestas dentro de las 24 h desde que el cliente te escribe son gratis.</li>
+                {!costo && wa.noSalieron > 0 && <li>{entero.format(wa.noSalieron)} no salieron: Meta no los cobra.</li>}
+                {wa.frenadosPorPago > 0 && (
+                  <li>
+                    {entero.format(wa.frenadosPorPago)} saludo{wa.frenadosPorPago === 1 ? ' quedó' : 's quedaron'} sin salir porque en ese
+                    momento había un pago pendiente. Es un registro de entonces, no una deuda de hoy, y no se reenvían solos.
+                  </li>
+                )}
+                <li>Respuestas dentro de las 24 h desde que el cliente te escribe: Meta regala 1.000 al mes y después las cobra.</li>
               </ul>
-              {wa.esperandoPago > 0 && (
-                <div className="mt-3 flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 p-3 text-xs text-warning">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <p>
-                    <strong>{entero.format(wa.esperandoPago)}</strong> saludo{wa.esperandoPago === 1 ? '' : 's'} frenado
-                    {wa.esperandoPago === 1 ? '' : 's'} por pagos pendientes en Meta. Paga en el Billing Hub y se reenvían.{' '}
-                    <Enlace href={BILLING_HUB_META}>Abrir Billing Hub</Enlace>
-                  </p>
-                </div>
-              )}
+
+              <div className="mt-4 border-t border-line pt-3">
+                <a
+                  href={BILLING_HUB_META}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="glass-button inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold"
+                >
+                  Ver saldo y pagar en Meta
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <p className="mt-2 text-xs text-ink-muted">
+                  Cuánto debes y si ya se cobró solo se ve ahí: Meta no se lo comparte a KODA. Elige la cuenta de WhatsApp, no la de anuncios.
+                </p>
+              </div>
             </div>
           )}
 
@@ -112,11 +210,11 @@ export function GastoApis() {
         <div className="mt-3 space-y-3 text-xs leading-relaxed text-ink-secondary">
           {wa && (
             <p>
-              <strong className="text-ink-primary">Meta (WhatsApp)</strong> cobra después, no por adelantado: va sumando cada saludo entregado
-              y te lo carga al método de pago que tengas en el Billing Hub cuando llegas a su umbral de facturación o en su fecha de cobro del mes.
-              Si ese cobro falla o queda saldo sin pagar, Meta frena los envíos con el error 131042.
-              Entra a <Enlace href={BILLING_HUB_META}>Billing Hub</Enlace>, elige tu cuenta de WhatsApp y usa «Pagar ahora».
-              Conviene revisarlo antes de cada oleada y cada vez que aparezca el aviso de arriba.
+              <strong className="text-ink-primary">Meta (WhatsApp)</strong> cobra después, no por adelantado: va sumando cada mensaje cobrable
+              y lo carga al método de pago del Billing Hub cuando llegas a su umbral de facturación o en su fecha de cobro del mes.
+              Si ese cobro falla o queda saldo sin pagar, Meta frena los envíos (error 131042).
+              Entra a <Enlace href={BILLING_HUB_META}>Billing Hub</Enlace>, elige tu cuenta de WhatsApp y usa «Pagar ahora» si hay saldo.
+              Conviene revisarlo antes de cada oleada.
             </p>
           )}
           <p>
@@ -125,7 +223,8 @@ export function GastoApis() {
             <Enlace href={FACTURACION_GOOGLE}>Facturación de Google Cloud</Enlace>.
           </p>
           <p className="text-ink-muted">
-            Las cifras de aquí son una estimación; el monto exacto que cada empresa te cobra es el que ves en su propio panel de facturación.
+            Las cifras de aquí son lo consumido, de forma aproximada; el monto exacto que cada empresa te cobra es el que ves en su propio
+            panel de facturación.
           </p>
         </div>
       </details>

@@ -1,12 +1,14 @@
 /**
  * Gasto del mes en APIs de pago: Google Places (búsquedas) y WhatsApp de Meta (saludos).
  *
- * Son ESTIMACIONES calculadas con lo que KODA ya guarda: Meta no ofrece ninguna API para leer el saldo
- * (el monto exacto a pagar solo está en su «Billing Hub») y Google factura aparte en Google Cloud.
+ * Son cifras de CONSUMO del mes, no de deuda. Meta no ofrece ninguna API para leer el saldo ni los pagos
+ * (eso solo está en su «Billing Hub»); sí publica el costo aproximado y si la cuenta puede enviar, que llegan
+ * por Connexo (`getMetaCuenta`). Mientras no lleguen, KODA estima con lo que guarda. Google factura aparte.
  * Las tarifas son constantes de aquí abajo: si Meta o Google cambian sus precios, se corrigen en este archivo.
  */
 import { db } from '@/lib/supabase';
 import { byOwner } from '@/lib/scope';
+import { invokeConnexo } from '@/lib/data/connexo';
 
 /** Meta · «Resto de Latinoamérica» (Ecuador) · mensaje de marketing ENTREGADO, tarifa vigente desde el 1-oct-2026. */
 export const TARIFA_WA_MARKETING_USD = 0.074;
@@ -32,8 +34,11 @@ export interface GastoWhatsapp {
   porConfirmar: number;
   /** No salieron (sin WhatsApp, experimento de Meta, frecuencia…): Meta no los cobra. */
   noSalieron: number;
-  /** Saludos aprobados que Meta frenó por pagos pendientes (131042): esperan que pagues. */
-  esperandoPago: number;
+  /**
+   * Saludos que quedaron sin salir porque, EN ESE MOMENTO, Meta tenía un pago pendiente (131042). Es historia:
+   * no dice si hoy se debe algo (eso solo lo sabe Meta) y no se reenvían solos.
+   */
+  frenadosPorPago: number;
   tarifa: number;
   estimado: number;
 }
@@ -89,10 +94,35 @@ async function gastoWhatsapp(desde: string): Promise<GastoWhatsapp> {
     entregados,
     porConfirmar,
     noSalieron: fall.count ?? 0,
-    esperandoPago: bloq.count ?? 0,
+    frenadosPorPago: bloq.count ?? 0,
     tarifa: TARIFA_WA_MARKETING_USD,
     estimado: (entregados + porConfirmar) * TARIFA_WA_MARKETING_USD,
   };
+}
+
+export interface MetaProblema {
+  /** Dónde está el problema: número, cuenta de WhatsApp, negocio o app. */
+  nodo: string;
+  codigo: number | null;
+  descripcion: string;
+  solucion: string;
+}
+
+export type MetaCuenta =
+  | {
+      disponible: true;
+      /** null si Meta no respondió esa parte. */
+      estado: { puede_enviar: string; problemas: MetaProblema[]; avisos: string[] } | null;
+      /** Consumo del mes según Meta (aproximado). null si Meta no respondió esa parte. */
+      costo: { moneda: string; total: number; cobrados: number; gratis: number } | null;
+      errores: string[];
+      consultado_at: string;
+    }
+  | { disponible: false; motivo: 'sin_puente' | 'falta_actualizar_connexo' | 'error'; detalle?: string };
+
+/** Lo que Meta dice hoy de la cuenta de WhatsApp (solo el propietario; pasa por Connexo, que guarda el acceso a Meta). */
+export function getMetaCuenta(): Promise<MetaCuenta> {
+  return invokeConnexo<MetaCuenta>({ action: 'meta_cuenta' });
 }
 
 export async function getGastoMes(opts: { whatsapp: boolean }): Promise<GastoMes> {

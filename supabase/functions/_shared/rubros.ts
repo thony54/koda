@@ -15,11 +15,16 @@ const GRUPOS: Record<string, string[]> = {
   cafe_bar: [
     'cafe', 'bar', 'pub', 'ice_cream', 'nightclub', 'biergarten', 'coffee_shop', 'cafeteria',
     'heladeria', 'discoteca', 'cafe bar', 'ice_cream_shop', 'tea_house',
+    // Overture Maps
+    'dance_club', 'dessert_shop', 'cupcake_shop', 'sports_bar',
   ],
   belleza: [
     'hairdresser', 'beauty', 'barber', 'barber_shop', 'hair_salon', 'nail_salon', 'spa', 'massage',
     'tattoo', 'cosmetics', 'peluqueria', 'barberia', 'estetica', 'salon de belleza', 'manicure',
     'beauty_salon', 'hair_care',
+    // Overture Maps
+    'tattoo_and_piercing', 'health_spa', 'day_spa', 'medical_spa', 'laser_hair_removal', 'hair_stylist', 'massage_therapy',
+    'tanning_salon', 'hair_extensions',
   ],
   salud: [
     'pharmacy', 'clinic', 'dentist', 'doctors', 'veterinary', 'hospital', 'optician',
@@ -30,14 +35,23 @@ const GRUPOS: Record<string, string[]> = {
     // Nutricionistas, psicólogos y terapeutas van a Salud (plantilla Médica): la plantilla Estándar ya no se usa (2026-11-13).
     'psychologist', 'psychotherapist', 'therapist', 'nutritionist', 'dietitian', 'nutrition_counselling', 'counselling',
     'psicologo', 'psicologa', 'psicologia', 'nutricionista', 'nutricion', 'dietista', 'terapeuta',
+    // Overture Maps (catálogo): veterinarios y consultorios. Connexo manda a «petcare» lo que dice veterinar*.
+    'veterinarian', 'doctors_office', 'general_dentistry', 'cosmetic_dentistry', 'pediatric_dentistry', 'pediatric_clinic',
+    'physical_therapy', 'psychology', 'psychotherapy', 'psychiatry', 'nutrition_service', 'vision_or_eye_care_clinic',
+    'optometry', 'obstetrics_and_gynecology', 'outpatient_care_facility', 'laboratory_testing', 'fertility_clinic',
+    'speech_therapy', 'occupational_therapy', 'health_care',
   ],
   gimnasios: [
     'fitness_centre', 'sports_centre', 'dance', 'gym', 'yoga', 'gimnasio', 'crossfit', 'pilates',
     'academia de baile', 'fitness_center', 'yoga_studio', 'sports_club',
+    // Overture Maps
+    'dance_studio', 'martial_arts_club', 'sport_or_fitness_facility', 'gymnastics_center', 'fitness_trainer', 'pilates_studio', 'boxing_gym',
   ],
   hoteles: [
     'hotel', 'guest_house', 'hostel', 'motel', 'apartment', 'hospedaje', 'hostal', 'residencial',
     'lodging', 'bed_and_breakfast', 'inn', 'resort_hotel',
+    // Overture Maps
+    'lodge', 'cabin', 'resort', 'beach_resort',
   ],
   tiendas: [
     'supermarket', 'convenience', 'clothes', 'shoes', 'bakery', 'butcher', 'florist', 'jewelry',
@@ -46,6 +60,8 @@ const GRUPOS: Record<string, string[]> = {
     'greengrocer', 'alcohol', 'pet', 'stationery', 'computer', 'tienda', 'tienda online',
     'ferreteria', 'panaderia', 'supermercado', 'ropa', 'zapateria', 'joyeria',
     'floristeria', 'carniceria', 'minimarket',
+    // Overture Maps (las «*_store» ya caen aquí por sufijo; esta no lo tiene)
+    'fashion_boutique',
   ],
   talleres: [
     'car_wash', 'car_rental', 'driving_school', 'internet_cafe', 'car_repair', 'tyres', 'mechanic',
@@ -57,6 +73,8 @@ const GRUPOS: Record<string, string[]> = {
     'coworking', 'architect', 'notary', 'it', 'consulting', 'advertising_agency', 'inmobiliaria',
     'abogado', 'contador', 'estudio juridico', 'agencia', 'oficina',
     'accounting', 'insurance_agency', 'consultant',
+    // Overture Maps: inmobiliarias (Connexo manda a «realty» lo que dice real_estate).
+    'real_estate_service', 'real_estate_agent', 'commercial_real_estate',
   ],
   // Los tres últimos corresponden a las plantillas Artista, Sublimados y Estándar de Connexo.
   // Solo reciben categorías que antes no tenían grupo: no cambian cómo se clasifica lo ya existente.
@@ -64,21 +82,27 @@ const GRUPOS: Record<string, string[]> = {
     'music_school', 'musical_instrument', 'music_store', 'recording_studio', 'musico', 'musicos', 'banda',
     'grupo musical', 'dj', 'orquesta', 'mariachi', 'cantante', 'artista', 'escuela de musica',
     'estudio de grabacion', 'tienda de instrumentos', 'productora musical', 'musical_instrument_store',
+    // Overture Maps
+    'music_production', 'dj_service',
   ],
   sublimados: [
     'copyshop', 'printer', 'printing', 'print_shop', 'embroiderer', 'fabric', 'sublimacion', 'sublimados',
     'serigrafia', 'estampados', 'bordados', 'imprenta', 'uniformes', 'textil', 'regalos personalizados',
     'copiadora', 'rotulos', 'gigantografia',
+    // Overture Maps
+    'printing_service', 'fabric_store', 't_shirt_printing_service',
   ],
   // Plantilla Librería de Connexo (books). Antes «books» y «libreria» caían en tiendas (plantilla Ecommerce): ya no.
   librerias: [
     'book_store', 'bookstore', 'book_shop', 'books', 'libreria', 'librerias', 'libros', 'libreria papeleria',
+    'comic_books_store',   // Overture Maps
   ],
   profesionales: [
     'photographer', 'photographic_laboratory', 'coach', 'coaching',
     'tutor', 'translator', 'fotografo', 'fotografia', 'estudio fotografico',
     'traductor', 'diseno grafico', 'freelance', 'consultor', 'profesor particular',
     'clases particulares', 'wedding_planner', 'photography_studio',
+    'event_photography_service',   // Overture Maps
   ],
 };
 

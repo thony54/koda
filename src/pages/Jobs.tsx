@@ -6,7 +6,8 @@ import {
   Button, Input, Select, Badge, Modal, Table, THead, TBody, TR, TH, TD,
 } from '@/components/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useJobs, useJobMutations } from '@/hooks/useJobs';
+import { useJobs, useJobMutations, useCatalogoResumen } from '@/hooks/useJobs';
+import { motorDe, MOTOR_INFO } from '@/lib/motores';
 import { useSources } from '@/hooks/useAdmin';
 import { useAuth } from '@/hooks/useAuth';
 import { useMySecrets } from '@/hooks/useSecrets';
@@ -82,7 +83,11 @@ export default function Jobs() {
   const activeCount = (jobs ?? []).filter((j) => isRunning(j, running)).length;
 
   const selectedSource = sources.find((s) => s.id === editing?.source_id);
-  const isGoogle = /google/i.test(selectedSource?.nombre ?? '');
+  const motor = motorDe(selectedSource?.nombre);
+  const isGoogle = motor === 'google';
+  const isOverture = motor === 'overture';
+  // El catálogo solo se consulta si el formulario abierto usa ese motor.
+  const { data: catalogo, isLoading: cargandoCatalogo } = useCatalogoResumen(editing !== null && isOverture);
   // El super admin puede caer a la clave global del proyecto; el resto necesita la suya.
   const missingGoogleKey = isGoogle && !isOwner && mySecrets !== undefined && !mySecrets.google_places_api_key;
 
@@ -90,9 +95,13 @@ export default function Jobs() {
     if (!editing) return;
     if (!editing.nombre.trim()) { toast('Ponle un nombre a la búsqueda (es solo una etiqueta para reconocerla).', 'error'); return; }
     if (!editing.ciudad?.trim()) { toast('Elige la ciudad donde buscar.', 'error'); return; }
-    // OSM se filtra por rubros; Google por el texto de consulta.
+    // OSM se filtra por rubros; Google por el texto de consulta; Overture por rubros y/o palabras clave.
     if (isGoogle) {
       if (!editing.query?.trim()) { toast('Con Google, escribe qué buscar en "Consulta" (ej: restaurantes en Ibarra).', 'error'); return; }
+    } else if (isOverture) {
+      if (!(editing.categorias?.length) && !editing.query?.trim()) {
+        toast('Con Overture elige al menos un rubro o escribe una palabra clave (así no se trae todo mezclado).', 'error'); return;
+      }
     } else if (!(editing.categorias?.length)) {
       toast('Elige al menos un rubro (qué tipo de negocios buscar).', 'error'); return;
     }
@@ -159,6 +168,7 @@ export default function Jobs() {
                     {j.categorias?.length
                       ? j.categorias.map((c) => RUBRO_LABEL[c] ?? c).join(', ')
                       : (j.query || 'todos los rubros')}
+                    {motorDe(j.source_nombre) === 'overture' && j.categorias?.length && j.query ? ` · «${j.query}»` : ''}
                   </div>
                 </TD>
                 <TD className="text-ink-secondary">{j.source_nombre ?? '—'}</TD>
@@ -216,6 +226,12 @@ export default function Jobs() {
               <Input label="Ciudad" value={editing.ciudad ?? ''} onChange={(e) => setEditing({ ...editing, ciudad: e.target.value })} placeholder="Ibarra" />
             </div>
 
+            {(isGoogle || isOverture) && (
+              <p className="-mt-2 text-xs text-ink-muted">
+                {MOTOR_INFO[motor].etiqueta}: {MOTOR_INFO[motor].ayuda}
+              </p>
+            )}
+
             {missingGoogleKey && (
               <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
                 Para buscar con Google necesitas tu propia API key.{' '}
@@ -247,11 +263,47 @@ export default function Jobs() {
                         }`}
                       >
                         {r.label}
+                        {isOverture && catalogo && (
+                          <span className="ml-1.5 opacity-60">{(catalogo.porRubro[r.value] ?? 0).toLocaleString('es-EC')}</span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
-                <p className="mt-1.5 text-xs text-ink-muted">Elige qué tipos de negocio traer. Con OpenStreetMap esto es lo que filtra los resultados (antes traía todo mezclado). Si no eliges ninguno, trae todos los rubros.</p>
+                <p className="mt-1.5 text-xs text-ink-muted">
+                  {isOverture
+                    ? 'Elige qué tipos de negocio traer (el número es cuántos hay en el catálogo). Puedes sumar palabras clave para afinar.'
+                    : 'Elige qué tipos de negocio traer. Con OpenStreetMap esto es lo que filtra los resultados (antes traía todo mezclado). Si no eliges ninguno, trae todos los rubros.'}
+                </p>
+
+                {isOverture && (
+                  <div className="mt-3 space-y-2">
+                    <Input
+                      label="Palabras clave (opcional)"
+                      value={editing.query ?? ''}
+                      onChange={(e) => setEditing({ ...editing, query: e.target.value })}
+                      placeholder="veterin, mascota"
+                    />
+                    <p className="text-xs text-ink-muted">
+                      Separadas por coma: basta que una aparezca en el nombre o la categoría del negocio (ej. <code>veterin</code> trae
+                      veterinarias dentro de «Salud»). Sin tildes ni mayúsculas.
+                    </p>
+                    {cargandoCatalogo ? null : catalogo === null ? (
+                      <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                        El catálogo de Overture aún no está instalado en la base. Puedes guardar la búsqueda, pero no traerá nada hasta que se cargue.
+                      </p>
+                    ) : catalogo && catalogo.total === 0 ? (
+                      <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                        El catálogo de Overture está vacío: hay que cargarlo antes de buscar.
+                      </p>
+                    ) : catalogo ? (
+                      <p className="text-xs text-ink-muted">
+                        Catálogo: <strong className="text-ink-secondary">{catalogo.total.toLocaleString('es-EC')}</strong> negocios con celular
+                        {catalogo.release ? ` · Overture ${catalogo.release}` : ''}. Cada búsqueda trae negocios que aún no tienes como prospectos.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
               </div>
             )}
 

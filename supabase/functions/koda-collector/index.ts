@@ -7,8 +7,10 @@
 // Vault); solo la cuenta propietaria puede caer al secreto global del proyecto.
 import { corsHeaders, json } from '../_shared/cors.ts';
 import { getAdminClient, requireCaller } from '../_shared/supabaseAdmin.ts';
-import { geocodeCity, overpassSearch } from '../_shared/sources/osm.ts';
+import { coordsLocales, geocodeCity, overpassSearch } from '../_shared/sources/osm.ts';
 import { googleTextSearch, GOOGLE_TEXTSEARCH_COST } from '../_shared/sources/googlePlaces.ts';
+import { overtureCentro, overtureMarcarVistos, overtureSearch } from '../_shared/sources/overture.ts';
+import { motorDe } from '../_shared/sources/motores.ts';
 import { tryPost } from '../_shared/discord.ts';
 import { createOwnerCache, getOwnerSecrets, SECRET_GOOGLE } from '../_shared/owners.ts';
 
@@ -54,21 +56,23 @@ Deno.serve(async (req) => {
     runId = run.id;
 
     const sourceName: string = job.sources?.nombre ?? '';
-    const useGoogle = /google/i.test(sourceName);
+    const motor = motorDe(sourceName);
     const max = job.max_resultados ?? 60;
 
-    // Resolver coordenadas (del job o geocodificando la ciudad).
+    // Resolver coordenadas (del job o geocodificando la ciudad). Con Overture: gazetteer local → centro según el
+    // propio catálogo → Nominatim (que desde la nube suele fallar).
     let lat = job.lat as number | null;
     let lng = job.lng as number | null;
     if ((lat == null || lng == null) && job.ciudad) {
-      const geo = await geocodeCity(job.ciudad);
+      const geo = (motor === 'overture' ? (coordsLocales(job.ciudad) ?? await overtureCentro(admin, job.ciudad)) : null)
+        ?? await geocodeCity(job.ciudad);
       if (geo) { lat = geo.lat; lng = geo.lng; }
     }
 
     let places: { external_id: string; payload: Record<string, unknown> }[] = [];
     let costo = 0;
 
-    if (useGoogle) {
+    if (motor === 'google') {
       if (!owner.isAdmin && !owner.permisos.includes('google_places')) {
         throw new Error('Tu usuario no tiene habilitado Google Places. Pídele al administrador que lo active.');
       }
@@ -100,6 +104,15 @@ Deno.serve(async (req) => {
 
       places = await googleTextSearch({ query: job.query, lat: lat ?? undefined, lng: lng ?? undefined, radio: job.radio_metros ?? 15000, max, apiKey });
       costo = GOOGLE_TEXTSEARCH_COST;
+    } else if (motor === 'overture') {
+      // Catálogo local (gratis, sin clave): círculo + rubros + palabras clave (`query`); excluye lo que el dueño ya tiene.
+      if (lat == null || lng == null) {
+        throw new Error('No se pudo ubicar la ciudad. Escríbela como aparece en el mapa (p. ej. Cuenca, Quito, Ambato).');
+      }
+      places = await overtureSearch({
+        admin, ownerId, lat, lng, radio: job.radio_metros ?? 15000, max,
+        rubros: job.categorias ?? [], consulta: job.query,
+      });
     } else {
       // OSM Overpass (gratis). Necesita coordenadas.
       if (lat == null || lng == null) throw new Error('No se pudo geocodificar la ciudad para OSM.');
@@ -117,6 +130,8 @@ Deno.serve(async (req) => {
       }));
       const { error: rawErr } = await admin.from('raw_records').insert(rows);
       if (rawErr) throw rawErr;
+      // Recién ahora (con el crudo ya guardado) se marcan como entregados: si algo falló antes, no se pierden.
+      if (motor === 'overture') await overtureMarcarVistos(admin, ownerId, runId, places);
     }
 
     // Cerrar el run.
@@ -126,7 +141,7 @@ Deno.serve(async (req) => {
       .eq('id', runId);
     await admin.from('search_jobs').update({ last_run_at: new Date().toISOString() }).eq('id', job_id);
 
-    return json({ ok: true, run_id: runId, encontrados: places.length, costo });
+    return json({ ok: true, run_id: runId, motor, encontrados: places.length, costo });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (runId) {

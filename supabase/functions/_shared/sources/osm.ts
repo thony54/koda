@@ -1,7 +1,8 @@
 // Fuente OpenStreetMap vía Overpass API (gratis, ODbL). Sección 4.1.
 // Geocodifica la ciudad con Nominatim si el job no trae lat/lng.
 
-const UA = 'KODA-Connexo/1.0 (prospeccion comercial; contacto: connexoec@gmail.com)';
+// Identifica la app ante Nominatim/Overpass con una URL, no con un correo personal (este archivo vive en un repo).
+const UA = 'KODA-Connexo/1.0 (prospeccion comercial; +https://koda.connexoapp.com)';
 
 export interface RawPlace {
   external_id: string;
@@ -26,6 +27,11 @@ const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
 
 function citySlug(s: string): string {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+/** Centro de una ciudad del gazetteer local (sin red). null si no está. */
+export function coordsLocales(ciudad: string): { lat: number; lng: number } | null {
+  return CITY_COORDS[citySlug(ciudad)] ?? null;
 }
 
 /**

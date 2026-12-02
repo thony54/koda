@@ -10,6 +10,7 @@ import { createOwnerCache } from '../_shared/owners.ts';
 import {
   cleanName, cleanUrl, toE164EC, instagramHandle, dedupeHash,
 } from '../_shared/normalize.ts';
+import { parseOverture } from '../_shared/sources/overture.ts';
 
 interface Parsed {
   external_id: string;
@@ -194,9 +195,12 @@ Deno.serve(async (req) => {
 
     for (const raw of raws) {
       const payload = raw.payload as Record<string, unknown>;
-      const parsed = raw.external_id?.startsWith('gplace:')
+      // El prefijo del external_id dice qué motor lo trajo: gplace: Google · ovt: Overture · el resto OSM.
+      const parsed: Parsed | null = raw.external_id?.startsWith('gplace:')
         ? parseGoogle(payload)
-        : parseOsm(payload, raw.external_id);
+        : raw.external_id?.startsWith('ovt:')
+          ? parseOverture(payload, raw.external_id)
+          : parseOsm(payload, raw.external_id);
 
       if (!parsed) { await admin.from('raw_records').update({ procesado: true }).eq('id', raw.id); continue; }
 

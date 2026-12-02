@@ -28,3 +28,61 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 *.log
+
+# ========================================================================
+# Reglas de seguridad (mismas que Connexo Clients). KODA maneja datos de
+# prospectos y de la operación comercial: NADA de esto va al repo.
+# ========================================================================
+
+# Llaves, certificados y secretos sueltos
+*.pem
+*.key
+*.p12
+*.pfx
+*secret*.txt
+.env.*
+!.env.example
+!supabase/.env.functions.example
+
+# Documentos confidenciales
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.pptx
+*.pdf
+
+# Datos de prospectos / volcados / exportes (nombres, celulares, negocios reales)
+*.csv
+*.ndjson
+*.parquet
+*.sqlite
+*.db
+*.dump
+
+# Instrucciones del agente AI, bitácora y documentación interna
+CLAUDE.md
+CHANGELOG.md
+*_SETUP.md
+KODA-documentacion-tecnica.md
+
+# SQL de trabajo (ensayos, setups, cargas, volcados): solo las migraciones se versionan
+*.sql
+!supabase/migrations/*.sql
+
+# Scripts de desarrollo internos y de carga de datos
+*.py
+scripts/
+refactor-*.cjs
+
+# Artefactos de IDEs / agentes
+.agent/
+.windsurf/
+.claude/
+__pycache__/
+*.pyc
+graphify-out/
+
+# Configuración que expone detalles internos
+cors.json
+metadata.json
